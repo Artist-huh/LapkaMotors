@@ -5,7 +5,7 @@ from tkinter import messagebox
 from datetime import date, datetime
 from app.database.db import Database
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageOps, ImageEnhance
 
 
 ctk.set_appearance_mode("dark")
@@ -201,6 +201,26 @@ class LapkaApp(ctk.CTk):
         ctk.CTkLabel(p,text=sub,text_color=MUTED,wraplength=600).pack(pady=4)
         self.primary(p,button,command).pack(pady=(18,28))
 
+    def car_image_path(self, car):
+        """Возвращает путь к фотографии автомобиля с учётом имён файлов."""
+        images_dir = Path(__file__).resolve().parents[1] / "assets" / "images"
+        brand = car["brand"].lower()
+        model = car["model"].lower().replace(" ", "_")
+
+        # Основное имя файла по принятому в проекте правилу.
+        candidates = [images_dir / f"{brand}_{model}.png"]
+
+        # Совместимость с текущими именами файлов из папки пользователя.
+        if brand == "opel" and model == "insignia":
+            candidates.append(images_dir / "opel_instiga.png")
+        if brand == "opel" and model == "zafira":
+            candidates.append(images_dir / "opel_zafira (1).png")
+
+        for candidate in candidates:
+            if candidate.exists():
+                return candidate
+        return candidates[0]
+
     def home(self):
         self.heading("Главная","Ваш автомобиль и ближайшие напоминания")
         cars=self.db.cars()
@@ -281,12 +301,9 @@ class LapkaApp(ctk.CTk):
         photo_box.pack(side="right", padx=(8, 0))
         photo_box.pack_propagate(False)
 
-        photo_path = (
-            Path(__file__).resolve().parents[1]
-            / "assets" / "images" / "opel_astra.png"
-        )
+        photo_path = self.car_image_path(car)
 
-        if car["brand"] == "Opel" and car["model"] == "Astra" and photo_path.exists():
+        if photo_path.exists():
             with Image.open(photo_path) as source_image:
                 car_photo = source_image.convert("RGB")
 
@@ -406,10 +423,7 @@ class LapkaApp(ctk.CTk):
             return
 
         # Контейнер карточек
-        container = ctk.CTkFrame(
-            self.area,
-            fg_color="transparent"
-        )
+        container = ctk.CTkFrame(self.area, fg_color="transparent")
         container.pack(fill="both", expand=True)
 
         self.garage_images = []
@@ -426,47 +440,50 @@ class LapkaApp(ctk.CTk):
             )
             card.pack(fill="x", pady=7)
 
-            content = ctk.CTkFrame(
-                card,
-                fg_color="transparent"
-            )
-            content.pack(fill="x", padx=15, pady=15)
+            content = ctk.CTkFrame(card, fg_color="transparent")
+            content.pack(fill="x", padx=16, pady=14)
 
-            # Фотография автомобиля
+            # Фотография: сохраняем пропорции, не растягиваем автомобиль.
             photo_box = ctk.CTkFrame(
                 content,
-                width=230,
-                height=125,
+                width=300,
+                height=170,
                 fg_color="#080808",
                 corner_radius=12
             )
-            photo_box.pack(side="left", padx=(0, 18))
+            photo_box.pack(side="left", padx=(0, 20))
             photo_box.pack_propagate(False)
 
-            photo_path = (
-                Path(__file__).resolve().parents[1]
-                / "assets" / "images"
-                / f"{car['brand'].lower()}_{car['model'].lower().replace(' ', '_')}.png"
-            )
+            photo_path = self.car_image_path(car)
 
             if photo_path.exists():
                 with Image.open(photo_path) as source:
-                    photo = source.convert("RGB")
+                    # Заполняем всю область фотографии: убираем пустые поля
+                    # сверху и снизу, не растягивая пропорции автомобиля.
+                    photo = ImageOps.fit(
+                        source.convert("RGB"),
+                        (580, 320),
+                        method=Image.Resampling.LANCZOS,
+                        centering=(0.5, 0.52)
+                    )
+                    # Лёгкая резкость компенсирует уменьшение для интерфейса.
+                    photo = ImageEnhance.Sharpness(photo).enhance(1.18)
+                    photo = ImageEnhance.Contrast(photo).enhance(1.04)
+                    canvas = photo.resize((290, 160), Image.Resampling.LANCZOS)
 
                 image = ctk.CTkImage(
-                    light_image=photo,
-                    dark_image=photo,
-                    size=(220, 115)
+                    light_image=canvas,
+                    dark_image=canvas,
+                    size=(290, 160)
                 )
-
                 self.garage_images.append(image)
 
                 ctk.CTkLabel(
                     photo_box,
                     text="",
-                    image=image
+                    image=image,
+                    fg_color="transparent"
                 ).pack(expand=True)
-
             else:
                 ctk.CTkLabel(
                     photo_box,
@@ -476,11 +493,8 @@ class LapkaApp(ctk.CTk):
                 ).pack(expand=True)
 
             # Информация об автомобиле
-            info = ctk.CTkFrame(
-                content,
-                fg_color="transparent"
-            )
-            info.pack(side="left", fill="both", expand=True)
+            info = ctk.CTkFrame(content, fg_color="transparent")
+            info.pack(side="left", fill="both", expand=True, padx=(0, 12))
 
             if is_selected:
                 ctk.CTkLabel(
@@ -494,14 +508,10 @@ class LapkaApp(ctk.CTk):
                 info,
                 text=f"{car['brand']} {car['model']}",
                 text_color=TEXT,
-                font=ctk.CTkFont(size=21, weight="bold")
-            ).pack(anchor="w", pady=(0, 12))
+                font=ctk.CTkFont(size=22, weight="bold")
+            ).pack(anchor="w", pady=(0, 16))
 
-            # Показатели
-            metrics = ctk.CTkFrame(
-                info,
-                fg_color="transparent"
-            )
+            metrics = ctk.CTkFrame(info, fg_color="transparent")
             metrics.pack(anchor="w")
 
             for title, value in [
@@ -520,56 +530,54 @@ class LapkaApp(ctk.CTk):
                     text=title,
                     text_color=MUTED,
                     font=ctk.CTkFont(size=9, weight="bold")
-                ).pack(anchor="w", padx=11, pady=(8, 2))
+                ).pack(anchor="w", padx=12, pady=(9, 2))
 
                 ctk.CTkLabel(
                     block,
                     text=value,
                     text_color=TEXT,
                     font=ctk.CTkFont(size=13, weight="bold")
-                ).pack(anchor="w", padx=11, pady=(0, 8))
+                ).pack(anchor="w", padx=12, pady=(0, 9))
 
-            # Кнопки управления
-            actions = ctk.CTkFrame(
-                content,
-                fg_color="transparent"
-            )
-            actions.pack(side="right", padx=(10, 0))
+            # Компактная сетка действий вместо длинной вертикальной колонки.
+            actions = ctk.CTkFrame(content, fg_color="transparent")
+            actions.pack(side="right", padx=(8, 0))
+            actions.grid_columnconfigure((0, 1), weight=1)
 
             self.primary(
                 actions,
                 "Выбрано" if is_selected else "Выбрать",
                 lambda cid=car["id"]: self.choose_car(cid),
-                105
-            ).pack(pady=4)
+                112
+            ).grid(row=0, column=0, padx=4, pady=4, sticky="ew")
 
             self.secondary(
                 actions,
                 "Профиль",
                 lambda cid=car["id"]: self.car_profile(cid),
-                105
-            ).pack(pady=4)
+                112
+            ).grid(row=0, column=1, padx=4, pady=4, sticky="ew")
 
             self.secondary(
                 actions,
                 "Пробег",
                 lambda cid=car["id"]: self.change_mileage(cid),
-                105
-            ).pack(pady=4)
+                112
+            ).grid(row=1, column=0, padx=4, pady=4, sticky="ew")
 
             self.secondary(
                 actions,
                 "Изменить",
                 lambda cid=car["id"]: self.edit_car(cid),
-                105
-            ).pack(pady=4)
+                112
+            ).grid(row=1, column=1, padx=4, pady=4, sticky="ew")
 
             self.secondary(
                 actions,
                 "Удалить",
                 lambda cid=car["id"]: self.remove_car(cid),
-                105
-            ).pack(pady=4)
+                112
+            ).grid(row=2, column=0, columnspan=2, padx=4, pady=4, sticky="ew")
 
 
     def choose_car(self,cid):
@@ -998,11 +1006,7 @@ class LapkaApp(ctk.CTk):
             font=ctk.CTkFont(size=27, weight="bold")
         ).pack(anchor="w", padx=22, pady=5)
 
-        photo_path = (
-            Path(__file__).resolve().parents[1]
-            / "assets" / "images"
-            / f"{car['brand'].lower()}_{car['model'].lower().replace(' ', '_')}.png"
-        )
+        photo_path = self.car_image_path(car)
 
         if photo_path.exists():
             with Image.open(photo_path) as source:
