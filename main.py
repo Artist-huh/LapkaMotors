@@ -3,7 +3,9 @@ from urllib.parse import quote
 import customtkinter as ctk
 from tkinter import messagebox
 from datetime import date, datetime
-from app.database.db import Database
+from app.database.cloud_db import CloudDatabase
+from auth import get_current_user
+from auth_window import AuthWindow
 from pathlib import Path
 from PIL import Image, ImageOps, ImageEnhance
 
@@ -42,7 +44,7 @@ class LapkaApp(ctk.CTk):
         self.title("Lapka Motors")
         self.geometry("1220x790"); self.minsize(1000,680)
         self.configure(fg_color=BG)
-        self.db=Database(); self.selected_id=None
+        self.db=CloudDatabase(); self.selected_id=None
         self.grid_columnconfigure(1,weight=1); self.grid_rowconfigure(0,weight=1)
         self.sidebar = ctk.CTkFrame(
             self, width=225, corner_radius=0, fg_color="#000000"
@@ -1224,5 +1226,14 @@ class LapkaApp(ctk.CTk):
             ctk.CTkLabel(p,text=title,text_color=TEXT,font=ctk.CTkFont(size=16,weight="bold")).pack(anchor="w",padx=18,pady=(17,4))
             ctk.CTkLabel(p,text=sub,text_color=MUTED).pack(anchor="w",padx=18,pady=(0,17))
 
-if __name__=="__main__":
-    LapkaApp().mainloop()
+if __name__ == "__main__":
+    user = get_current_user()
+
+    if user is None:
+        auth_window = AuthWindow()
+        auth_window.mainloop()
+
+        if auth_window.authenticated:
+            LapkaApp().mainloop()
+    else:
+        LapkaApp().mainloop()
