@@ -43,6 +43,11 @@ class LapkaApp(ctk.CTk):
         super().__init__()
         self.title("Lapka Motors")
         self.geometry("1220x790"); self.minsize(1000,680)
+        self.logo_icon = ctk.CTkImage(
+            light_image=Image.open("assets/lapka_logo.png"),
+            dark_image=Image.open("assets/lapka_logo.png"),
+            size=(32, 32)
+)
         self.configure(fg_color=BG)
         self.db=CloudDatabase(); self.selected_id=None
         self.grid_columnconfigure(1,weight=1); self.grid_rowconfigure(0,weight=1)
@@ -1226,14 +1231,21 @@ class LapkaApp(ctk.CTk):
             ctk.CTkLabel(p,text=title,text_color=TEXT,font=ctk.CTkFont(size=16,weight="bold")).pack(anchor="w",padx=18,pady=(17,4))
             ctk.CTkLabel(p,text=sub,text_color=MUTED).pack(anchor="w",padx=18,pady=(0,17))
 
+print("ПРОВЕРКА: дошли до запуска main.py")
 if __name__ == "__main__":
+    print("ПРОВЕРКА: проверяем авторизацию")
+
     user = get_current_user()
+    print("Пользователь:", user)
 
     if user is None:
+        print("ПРОВЕРКА: открываем окно входа")
         auth_window = AuthWindow()
         auth_window.mainloop()
 
         if auth_window.authenticated:
+            print("ПРОВЕРКА: запускаем приложение")
             LapkaApp().mainloop()
     else:
+        print("ПРОВЕРКА: пользователь уже авторизован")
         LapkaApp().mainloop()
