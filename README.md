@@ -1,6 +1,7 @@
-# Lapka Motors — этап 3
+# LapkaMotors
 
 Настольное приложение Windows на Python, CustomTkinter и SQLite.
+Универсальный помощник начинающим автовладельцам
 
 Установка:
 ```powershell
