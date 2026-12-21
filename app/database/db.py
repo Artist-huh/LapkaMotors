@@ -3,7 +3,9 @@ import sqlite3
 from pathlib import Path
 from datetime import date, datetime, timedelta
 
-DB_PATH = Path(__file__).resolve().parents[2] / "data" / "lapka_auto.db"
+from runtime_paths import data_path
+
+DB_PATH = data_path("lapka_auto.db")
 
 class Database:
     def __init__(self):

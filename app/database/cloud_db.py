@@ -4,8 +4,9 @@ import sqlite3
 
 from data import db_api
 
-LOCAL_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "lapka_local.db"
+from runtime_paths import data_path
 
+LOCAL_DB_PATH = data_path("lapka_local.db")
 
 class CloudDatabase:
     """Локальное хранилище автомобилей, обслуживания, напоминаний и расходов."""

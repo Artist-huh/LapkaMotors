@@ -4,12 +4,19 @@ import json
 from pathlib import Path
 
 from dotenv import load_dotenv
+from runtime_paths import app_data_path
 from supabase import create_client, ClientOptions
 from supabase_auth import SyncSupportedStorage
 
-# Настройки
-load_dotenv()
 
+# Настройки
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent
+
+ENV_PATH = BASE_DIR / ".env"
+load_dotenv(dotenv_path=ENV_PATH)
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 
@@ -18,7 +25,7 @@ if not SUPABASE_URL or not SUPABASE_KEY:
 
 
 # Файл хранения сессии
-SESSION_PATH = Path(__file__).resolve().parent / "session.json"
+SESSION_PATH = app_data_path() / "session.json"
 
 
 # Собственное хранилище сессии

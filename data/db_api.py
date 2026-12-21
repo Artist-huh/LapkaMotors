@@ -1,11 +1,25 @@
+import shutil
 import json
 from pathlib import Path
 import sqlite3
 import bcrypt
 
+from runtime_paths import data_path, app_data_path
+
 BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = BASE_DIR / "lapka_api.db"
-SESSION_FILE = BASE_DIR / "session_user.json"
+
+DB_PATH = data_path("lapka_api.db")
+SESSION_FILE = app_data_path() / "session_user.json"
+
+# Перенос существующей базы и сессии при первом запуске
+old_db = BASE_DIR / "lapka_api.db"
+old_session = BASE_DIR / "session_user.json"
+
+if not DB_PATH.exists() and old_db.exists():
+    shutil.copy2(old_db, DB_PATH)
+
+if not SESSION_FILE.exists() and old_session.exists():
+    shutil.copy2(old_session, SESSION_FILE)
 
 
 def _connect() -> sqlite3.Connection:

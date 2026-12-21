@@ -11,6 +11,7 @@ from PIL import Image, ImageOps, ImageEnhance
 from app.database.cloud_db import CloudDatabase
 from data import db_api
 from auth_window import AuthWindow
+from runtime_paths import resource_path, initialize_language_file
 
 
 # =========================================================
@@ -85,7 +86,9 @@ SERVICES = [
 # ПЕРЕВОДЫ
 # =========================================================
 
-LANGUAGE_FILE = Path(__file__).resolve().parent / "language.txt"
+from runtime_paths import resource_path, initialize_language_file
+
+LANGUAGE_FILE = initialize_language_file()
 
 
 def load_language():
@@ -315,13 +318,7 @@ class LapkaApp(ctk.CTk):
         self.configure(fg_color=BG)
         self.logged_out = False
 
-        # Иконка приложения
-        icon_path = (
-            Path(__file__).resolve().parent
-            / "assets"
-            / "images"
-            / "lapka.ico"
-        )
+        icon_path = resource_path("assets/images/lapka.ico")
 
         if icon_path.exists():
             try:
@@ -362,13 +359,7 @@ class LapkaApp(ctk.CTk):
 
         self.sidebar.grid_propagate(False)
 
-        # Логотип
-        logo_path = (
-            Path(__file__).resolve().parent
-            / "assets"
-            / "images"
-            / "lapka_logo.png"
-        )
+        logo_path = resource_path("assets/images/lapka_logo.png")
 
         if logo_path.exists():
 
@@ -1161,11 +1152,7 @@ class LapkaApp(ctk.CTk):
 
     def car_image_path(self, car):
 
-        images_dir = (
-            Path(__file__).resolve().parent
-            / "assets"
-            / "images"
-        )
+        images_dir = resource_path("assets/images")
 
         fallback = images_dir / "__image_not_found__.png"
 
