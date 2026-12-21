@@ -1,0 +1,8 @@
+/tools/
+/build/
+/release/
+*.jks
+*.dpapi
+*.keystore
+.env
+session.json
