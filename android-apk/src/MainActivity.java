@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
   }
  }
  public void onCreate(Bundle b){
-  super.onCreate(b);
+  super.onCreate(b);local=new LocalStore(getApplicationContext());
   try{cfg=new JSONObject(read(getAssets().open("catalog.json")));}catch(Exception e){throw new RuntimeException(e);}
   root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(bg);
   root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;});
@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
  }
  LinearLayout card(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setBackground(shape(panel));l.setPadding(d(16),d(9),d(16),d(16));add(body,l,14);return l;}
  interface Task {void run()throws Exception;}
- void notice(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+ void notice(String s){if(feedback!=null){feedback.setText(s);feedback.setVisibility(View.VISIBLE);return;}Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  void attempt(Task t){if(busy)return;try{t.run();}catch(Exception e){notice(e instanceof IllegalArgumentException?e.getMessage():"Проверьте введённые данные");}}
  Button button(LinearLayout p,String s,boolean filled,Task t){
   Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(15);b.setTextColor(filled?bg:gold);
@@ -70,7 +70,7 @@ public class MainActivity extends Activity {
   }catch(Exception ignored){}
  }
  String title(JSONObject c){return c.optString("brand")+" "+c.optString("model");}
- String km(int n){return String.format(new Locale("ru"),"%,d км",n);}
+ String km(long n){return String.format(new Locale("ru"),"%,d км",n);}
  void photo(LinearLayout p,JSONObject c){
   String name=(c.optString("brand")+"_"+c.optString("model")).toLowerCase(Locale.ROOT).replace(" series","").replace(" ","").replace("insignia","instiga");
   if(name.matches("[a-z0-9_-]+"))image(p,name,145);
@@ -84,39 +84,105 @@ public class MainActivity extends Activity {
    if(!token.isEmpty())h.setRequestProperty("Authorization","Bearer "+token);
    if(payload!=null){h.setDoOutput(true);h.setRequestProperty("Content-Type","application/json");try(OutputStream s=h.getOutputStream()){s.write(payload.toString().getBytes(UTF_8));}}
    int code=h.getResponseCode();
-   if(code<200||code>=300)throw new Problem(code==429?"Слишком много попыток. Попробуйте позже.":path.contains("auth/")?"Проверьте почту, пароль и подтверждение регистрации.":code==401?"Сеанс истёк. Войдите снова.":"Сервер отклонил запрос ("+code+"). Проверьте данные.");
-   return code==204?"":read(h.getInputStream());
+   if(code<200||code>=300){
+    String reason="";
+    try{reason=new JSONObject(read(h.getErrorStream())).optString("error_code");}catch(Exception ignored){}
+    if("email_not_confirmed".equals(reason))throw new Problem("Подтвердите адрес по ссылке в письме.");
+    if("invalid_credentials".equals(reason))throw new Problem("Неверная почта или пароль Supabase. Для локального профиля вернитесь ко входу по имени.");
+    if(code>=500)throw new Problem("Сервис временно недоступен. Повторите позже.");
+    throw new Problem(code==429?"Слишком много попыток. Попробуйте позже.":path.contains("auth/")?"Проверьте почту, пароль и подтверждение регистрации.":code==401?"Сеанс истёк. Войдите снова.":"Сервер отклонил запрос ("+code+"). Проверьте данные.");
+   }return code==204?"":read(h.getInputStream());
   }finally{h.disconnect();}
  }
  void network(Task task,Runnable done){
-  busy=true;ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setIndeterminate(true);root.addView(bar,0,new LinearLayout.LayoutParams(-1,d(5)));
+  if(feedback!=null)feedback.setVisibility(View.GONE);busy=true;ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setIndeterminate(true);root.addView(bar,0,new LinearLayout.LayoutParams(-1,d(5)));
   new Thread(()->{
-   String error=null;try{task.run();}catch(Exception e){error=e instanceof Problem?e.getMessage():"Не удалось связаться с сервером. Проверьте интернет и обновите данные.";}
+   String error=null;try{task.run();}catch(Exception e){error=e instanceof Problem?e.getMessage():!cloud?"Не удалось прочитать или сохранить данные на телефоне. Проверьте файлы и свободное место.":"Не удалось связаться с сервером. Проверьте интернет и обновите данные.";}
    final String msg=error;runOnUiThread(()->{busy=false;root.removeView(bar);if(isDestroyed())return;if(msg==null)done.run();else notice(msg);});
   }).start();
  }
  String query(String table){return "/rest/v1/"+table+"?user_id=eq."+Uri.encode(uid);}
  void load(String dest){
+  if(!cloud){
+   network(()->{JSONArray x=local.read("cars",uid),y=local.read("records",uid);cars=x;records=y;},()->show(dest));return;
+  }
   show("loading");
   network(()->{
    JSONArray a=new JSONArray(api(query("cars"),"GET",null)),b=new JSONArray(api(query("records")+"&order=service_date.desc","GET",null));cars=a;records=b;
   },()->show(dest));
  }
  void save(String table,JSONObject current,JSONObject data,String dest)throws Exception{
+  if(!cloud){network(()->local.save(table,uid,current,data),()->load(dest));return;}
   boolean insert=current==null;if(insert)data.put("user_id",uid);
   String path=insert?"/rest/v1/"+table:query(table)+"&id=eq."+Uri.encode(current.getString("id"));
   network(()->api(path,insert?"POST":data==null?"DELETE":"PATCH",data),()->load(dest));
  }
  void remove(String table,JSONObject obj,String name,String dest){
-  new AlertDialog.Builder(this).setTitle("Удалить «"+name+"»?").setMessage("Отменить действие будет нельзя.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(dialog,i)->attempt(()->save(table,obj,null,dest))).show();
+  new AlertDialog.Builder(this).setTitle("Удалить «"+name+"»?").setMessage(table.equals("cars")?"Будут удалены автомобиль и связанные записи. Отменить удаление нельзя.":"Отменить действие будет нельзя.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(dialog,i)->attempt(()->save(table,obj,null,dest))).show();
  }
  void logout(){token=uid=selected=email="";cars=new JSONArray();records=new JSONArray();car=null;show("login");}
+  LocalStore local;
+ boolean cloud=false;
+ Uri accountDoc,garageDoc;
+ Button firstDoc,secondDoc;
+ TextView feedback;
+ void pick(int id){
+  Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+  startActivityForResult(i,id);
+ }
+ @Override protected void onActivityResult(int request,int result,Intent intent){
+  super.onActivityResult(request,result,intent);
+  if(result!=RESULT_OK||intent==null||intent.getData()==null||!page.equals("transfer"))return;
+  if(request==41){accountDoc=intent.getData();firstDoc.setText("1. lapka_api.db   ✓");}
+  if(request==42){garageDoc=intent.getData();secondDoc.setText("2. lapka_local.db   ✓");}
+ }
+ void localAuth(){
+  boolean signup=page.equals("signup"),copy=page.equals("transfer");
+  if(!copy)image(body,"lapka_logo",108);
+  label(body,copy?"Перенос с ПК":signup?"Новый профиль":"Вход в гараж",28,white);
+  label(body,copy?"Закройте Lapka Motors на ПК. Скопируйте оба файла из %LOCALAPPDATA%/LapkaMotors/data на телефон и выберите их ниже. Переносится только ваш профиль, без дальнейшей синхронизации. После переноса уберите копии из общей памяти.":signup?"Профиль и гараж сохранятся на этом телефоне.":"Введите имя и пароль профиля на этом телефоне. Если профиль на компьютере, сначала перенесите его.",15,muted);
+  if(copy){
+   accountDoc=garageDoc=null;
+   firstDoc=button(body,"1. Выбрать lapka_api.db",false,()->pick(41));
+   secondDoc=button(body,"2. Выбрать lapka_local.db",false,()->pick(42));
+  }
+  EditText user=field("Имя пользователя",email,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+  EditText pass=field(signup?"Пароль · от 4 символов":"Пароль","",129);
+  errorLabel();
+  action(copy?"Перенести профиль":signup?"Зарегистрироваться":"Войти",()->{
+   String name=val(user),pw=pass.getText().toString();
+   if(name.isEmpty()||pw.isEmpty())throw new IllegalArgumentException("Введите имя и пароль.");
+   if(copy&&(accountDoc==null||garageDoc==null||accountDoc.equals(garageDoc)))throw new IllegalArgumentException("Выберите два разных файла с ПК.");
+   network(()->{
+    String id;
+    if(copy){
+     try(InputStream one=getContentResolver().openInputStream(accountDoc);InputStream two=getContentResolver().openInputStream(garageDoc)){
+      id=local.transfer(one,two,name,pw);
+     }
+    }else id=local.login(name,pw,signup);
+    uid=id;email=name;
+   },()->{accountDoc=garageDoc=null;pass.setText("");load("home");});
+  });
+  if(copy||signup)button(body,"Назад ко входу",false,()->show("login"));
+  else{
+   button(body,"Создать профиль",false,()->{email=val(user);show("signup");});
+   button(body,"Перенести профиль с ПК",false,()->show("transfer"));
+   button(body,"Вход через Supabase",false,()->{cloud=true;email="";show("login");});
+  }
+ }
+ void errorLabel(){
+  feedback=label(body,"",15,0xffffb4a3);
+  feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  feedback.setVisibility(View.GONE);
+ }
  void auth(){
+  if(!cloud){localAuth();return;}
+
   image(body,"lapka_logo",138);
   boolean signup=page.equals("signup");label(body,signup?"Создать аккаунт":"Вход в гараж",30,white);
-  label(body,"Ваши машины, история работ и сроки ТО в Lapka Motors",16,muted);
+  label(body,"Supabase · для облачных аккаунтов по почте. Локальные профили хранятся отдельно.",16,muted);
   EditText mail=field("Электронная почта",email,33),pw=field("Пароль","",129);
-  action(signup?"Зарегистрироваться":"Войти",()->{
+  errorLabel();action(signup?"Зарегистрироваться":"Войти",()->{
    email=val(mail);String password=pw.getText().toString();
    if(!android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()||password.isEmpty())throw new IllegalArgumentException("Введите почту и пароль");
    JSONObject args=new JSONObject().put("email",email).put("password",password);
@@ -125,15 +191,15 @@ public class MainActivity extends Activity {
     if(session.has("access_token")){uid=session.getJSONObject("user").getString("id");token=session.getString("access_token");}
    },()->{if(token.isEmpty()){notice("Проверьте почту для подтверждения регистрации");show("login");}else load("home");});
   });
-  button(body,signup?"Уже есть аккаунт":"Создать аккаунт",false,()->{email=val(mail);show(signup?"login":"signup");});
+  button(body,"Вход по имени",false,()->{cloud=false;email="";show("login");});button(body,signup?"Уже есть аккаунт":"Создать аккаунт",false,()->{email=val(mail);show(signup?"login":"signup");});
   if(!signup)button(body,"Забыли пароль?",false,()->{
    if(!android.util.Patterns.EMAIL_ADDRESS.matcher(val(mail)).matches())throw new IllegalArgumentException("Укажите почту");
    JSONObject a=new JSONObject().put("email",val(mail));network(()->api("/auth/v1/recover","POST",a),()->notice("Проверьте входящие письма"));
   });
  }
  void show(String dest){
-  page=dest;body.removeAllViews();nav.removeAllViews();scroll.scrollTo(0,0);
-  if(dest.equals("login")||dest.equals("signup")){auth();return;}
+  feedback=null;page=dest;body.removeAllViews();nav.removeAllViews();scroll.scrollTo(0,0);
+  if(dest.equals("transfer")||dest.equals("login")||dest.equals("signup")){auth();return;}
   if(dest.equals("loading")){
    label(body,"Lapka Motors",30,gold);label(body,"Синхронизация гаража",20,white);
    action("Повторить загрузку",()->load("home"));button(body,"Выйти",false,this::logout);return;
@@ -150,7 +216,7 @@ public class MainActivity extends Activity {
    t.setOnClickListener(v->attempt(()->show(k)));nav.addView(t,new LinearLayout.LayoutParams(0,-2,1));
   }
   if(dest.equals("more")){
-   label(body,email,17,muted);action("Обновить данные",()->load("home"));
+   label(body,(cloud?"Supabase · ":"На телефоне · ")+email,17,muted);action("Обновить данные",()->load("home"));
    if(car!=null){
     label(body,title(car),21,white);
     button(body,"Типичные неисправности на Drom",false,()->open("https://www.google.com/search?q=",title(car)+" болячки site:drom.ru"));
@@ -201,7 +267,7 @@ public class MainActivity extends Activity {
     LocalDate next=LocalDate.parse(r.getString("service_date").substring(0,10)).plusDays(days);
     late=!next.isAfter(LocalDate.now());label(l,"По дате    "+display(next.toString()),16,muted);
    }catch(Exception e){label(l,"Проверьте дату в журнале",15,gold);}
-   if(dist>0){int left=r.optInt("mileage")+dist-c.optInt("mileage");late|=left<=0;label(l,left>0?"Осталось    "+km(left):"Пробег достигнут",16,muted);}
+   if(dist>0){long left=(long)r.optInt("mileage")+dist-c.optInt("mileage");late|=left<=0;label(l,left>0?"Осталось    "+km(left):"Пробег достигнут",16,muted);}
    if(late)label(l,"Пора обслужить",16,0xffffa28f);
   }
   if(empty)label(body,"В записи об обслуживании укажите интервал в днях или километрах.",16,muted);
@@ -237,5 +303,5 @@ public class MainActivity extends Activity {
    save("records",null,new JSONObject().put("car_id",car.get("id")).put("service_type",val(s)).put("service_date",when.toString()).put("mileage",number(miles)).put("interval_days",val(days).isEmpty()?JSONObject.NULL:number(days)).put("interval_km",val(km).isEmpty()?JSONObject.NULL:number(km)).put("note",val(note)),"log");
   });
  }
- public void onBackPressed(){if(busy)return;if(page.equals("form"))show(previous);else if(page.equals("signup"))show("login");else if(page.equals("home")||page.equals("login")||page.equals("loading"))super.onBackPressed();else show("home");}
+ public void onBackPressed(){if(busy)return;if(page.equals("form"))show(previous);else if(page.equals("login")&&cloud){cloud=false;email="";show("login");}else if(page.equals("signup")||page.equals("transfer"))show("login");else if(page.equals("home")||page.equals("login")||page.equals("loading"))super.onBackPressed();else show("home");}
 }
